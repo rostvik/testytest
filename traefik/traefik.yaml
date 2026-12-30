@@ -1,0 +1,61 @@
+api:
+  dashboard: true
+
+entryPoints:
+  http:
+    address: ":80"
+    forwardedHeaders:
+      trustedIPs:
+        - 127.0.0.1/32
+        - 192.168.0.0/16
+        - 172.16.0.0/12
+        - 10.0.0.0/8
+        - 100.64.0.0/10
+        - fd7a:115c:a1e0::/48
+  https:
+    address: ":443"
+    http:
+      tls: {}
+    http3:
+      advertisedPort: 443
+    forwardedHeaders:
+      trustedIPs:
+        - 127.0.0.1/32
+        - 192.168.0.0/16
+        - 172.16.0.0/12
+        - 10.0.0.0/8
+        - 100.64.0.0/10
+        - fd7a:115c:a1e0::/48
+
+providers:
+  docker:
+    endpoint: "tcp://172.16.1.3:2375"
+    exposedByDefault: false
+    defaultRule: 'Host(`{{ index .Labels "com.docker.compose.service"}}.harper.{{ env "DOMAIN" }}`)'
+    network: defaultnet
+  file:
+    directory: "/configs"
+    watch: true
+
+accessLog:
+  filePath: "/var/log/traefik/access.log"
+
+log:
+  level: DEBUG
+
+certificatesResolvers:
+  cloudflare:
+    acme:
+      storage: /data/acme.json
+      caServer: https://acme-staging-v02.api.letsencrypt.org/directory
+      email: acme+harper@roxedus.com
+      dnsChallenge:
+        provider: cloudflare
+        resolvers:
+          - "1.1.1.1:53"
+          - "1.0.0.1:53"
+experimental:
+  plugins:
+    bouncer:
+      moduleName: "github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin"
+      version: "v1.8.4"

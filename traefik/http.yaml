@@ -1,0 +1,15 @@
+http:
+  middlewares:
+    crowdsec:
+      plugin:
+        bouncer:
+          enabled: true
+          logLevel: DEBUG
+          crowdsecMode: live
+          crowdsecLapiKey: '{{ env "BOUNCER_KEY_traefik" }}'
+          crowdsecLapiHost: 172.16.1.18:8080
+          crowdsecAppsecEnabled: true
+          crowdsecAppsecHost: 172.16.1.18:7422
+    https-redirect:
+      redirectscheme:
+        scheme: https

@@ -1,0 +1,15 @@
+# yaml-language-server: $schema=https://doco.cd/latest/schemas/deploy.schema.json
+name: doco-cd
+working_dir: doco-cd
+compose_files: [compose.yaml]
+timeout: 120
+env_files: [/opt/doco/files/doco.env]
+---
+name: traefik
+working_dir: traefik
+compose_files: [compose.yaml]
+env_files: [sops.env]
+---
+name: app
+working_dir: app
+compose_files: [compose.yaml]

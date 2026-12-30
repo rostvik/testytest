@@ -1,0 +1,4 @@
+networks:
+  default:
+    name: defaultnet
+    external: true

@@ -1,0 +1,169 @@
+---
+x-read-only: &read-only
+  read_only: true
+  tmpfs:
+    - /run
+  security_opt:
+    - no-new-privileges=true
+
+services:
+  traefik-dockerproxy:
+    image: lscr.io/linuxserver/socket-proxy:3.4.10
+    <<: *read-only
+    container_name: traefik-dockerproxy
+    environment:
+      - CONTAINERS=1
+      - POST=0
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      traefik-proxy:
+        ipv4_address: 172.16.1.3
+    restart: always
+
+  traefik:
+    image: traefik:v3.8.3
+    # https://github.com/kata-containers/kata-containers/issues/6688
+    runtime: kata
+    <<: *read-only
+    container_name: traefik
+    restart: always
+    networks:
+      - default
+      - traefik-proxy
+      - traefik-crowdsec
+    depends_on:
+      traefik-dockerproxy:
+        condition: service_started
+      crowdsec:
+        condition: service_healthy
+    ports:
+      - 80:80
+      - 443:443
+      - 443:443/udp
+    volumes:
+      - data:/data
+      - traefik-logs:/var/log/traefik
+
+    environment:
+      - TZ=Europe/Oslo
+      - DOMAIN=${DOMAIN}
+      - ACME_EMAIL=${ACME_EMAIL}
+      - CF_DNS_API_TOKEN=${CF_API}
+      - BOUNCER_KEY_traefik=${CS_LAPI}
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.traefik-https.entrypoints=http #,https
+      - traefik.http.routers.traefik-https.rule=Host(`harper.${TS_DOMAIN}`)
+      # - traefik.http.routers.traefik-https.tls.domains[0].main=harper.${TS_DOMAIN}
+      # - traefik.http.routers.traefik-https.tls.certresolver=tailscale
+      - traefik.http.routers.traefik-https.service=api@internal
+      # - traefik.http.routers.traefik-https.middlewares=https-redirect
+      # - traefik.http.middlewares.https-redirect.redirectscheme.scheme=https
+
+    tmpfs:
+      - /plugins-storage
+    configs:
+      - source: resolv
+        target: /etc/resolv.conf
+      - source: traefik
+        target: /traefik.yml
+      - source: tls
+        target: /configs/tls.yaml
+      - source: http
+        target: /configs/http.yaml
+
+  crowdsec:
+    image: crowdsecurity/crowdsec
+    restart: always
+    runtime: runsc
+    <<: *read-only
+    networks:
+      traefik-crowdsec:
+        ipv4_address: 172.16.1.18
+    environment:
+      - TZ=Europe/Oslo
+      - COLLECTIONS=crowdsecurity/traefik crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules
+      - BOUNCER_KEY_traefik=${CS_LAPI}
+      - GID=1000
+    configs:
+      - source: acquis
+        target: /etc/crowdsec/acquis.yaml
+      # https://github.com/gvisor/gvisor/issues/7469
+      - source: resolv
+        target: /etc/resolv.conf
+    volumes:
+      - traefik-logs:/var/log/traefik:ro
+      - crowdsec-db:/var/lib/crowdsec/data/
+      - crowdsec-config:/etc/crowdsec/
+
+    healthcheck:
+      test: ["CMD", "cscli", "lapi", "status"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  whoami:
+    image: traefik/whoami
+    restart: unless-stopped
+    read_only: true
+
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /run
+      - /tmp
+    security_opt:
+      - no-new-privileges=true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.root-https.entrypoints=http,https
+      - traefik.http.routers.root-https.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.root-https.tls.domains[0].main=${DOMAIN}
+      - traefik.http.routers.root-https.tls.domains[0].sans=*.${DOMAIN}
+      - traefik.http.routers.root-https.tls.certresolver=cloudflare
+      - traefik.http.routers.root-https.middlewares=https-redirect@file
+
+volumes:
+  data:
+    name: traefik-data
+  traefik-logs:
+    name: traefik-logs
+  crowdsec-db:
+    name: crowdsec-db
+  crowdsec-config:
+    name: crowdsec-config
+
+networks:
+  traefik-proxy:
+    name: traefik-proxy
+    internal: true
+    ipam:
+      config:
+        - subnet: 172.16.1.0/28
+  traefik-crowdsec:
+    name: traefik-crowdsec
+    ipam:
+      config:
+        - subnet: 172.16.1.16/29
+
+configs:
+  traefik:
+    name: traefik
+    file: ./traefik.yaml
+  tls:
+    name: tls
+    file: ./tls.yaml
+  http:
+    name: http
+    file: ./http.yaml
+  acquis:
+    name: acquis
+    file: ./acquis.yaml
+  resolv:
+    name: resolv
+    file: ../snippets/runsc-resolv.conf
+
+include:
+  - ../snippets/network.yaml
